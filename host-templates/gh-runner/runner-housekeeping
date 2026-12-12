@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Frees regenerable caches on a GitHub runner container (the runners of both
+# repositories it serves). Runs from /etc/cron.d/runner-housekeeping every night;
+# cleans on Sundays, or any night the disk is at or above THRESHOLD percent, or
+# when called with --now. It pauses the runner services only once every runner
+# is idle, and starts them again on any exit.
+#
+# Deletes only what a job recreates: pnpm packages the last checkout no longer
+# uses, and pnpm's metadata cache; _work/_temp and _work/_tool; runner logs
+# older than 14 days; runner versions the runner no longer links to; npx's
+# cache, and Playwright browsers no remaining Playwright install needs; the apt
+# cache; journal entries older than 14 days; stopped containers, network
+# endpoints whose container is gone, unused networks, Docker images beyond the
+# two newest of each repository, and the build cache. Only if the disk is still
+# at THRESHOLD after that does it also clear the pnpm stores and the job
+# checkouts. Docker volumes and running containers are never touched.
+#
+# If /etc/runner-housekeeping/heartbeat-url (root only) holds an Uptime Kuma
+# push URL, every run ends with a push: down when the run was killed or the
+# disk is still at THRESHOLD, up otherwise. A missing night raises an alert too.
+#
+# Exit codes: 0 cleaned or nothing to do, 1 skipped (a job stayed busy, or
+# another maintenance run held the lock).
+# No -e: every cleanup step runs even when an earlier one fails.
+set -uo pipefail
+
+THRESHOLD=70
+# RUNNER_HOUSEKEEPING_LOG=- writes to the terminal, for a run on a full disk.
+LOG=${RUNNER_HOUSEKEEPING_LOG:-/var/log/runner-housekeeping.log}
+[[ "$LOG" == - ]] || exec >>"$LOG" 2>&1
+
+used_percent() { df --output=pcent / | tail -1 | tr -dc '0-9'; }
+busy() { pgrep -f 'Runner.Worker' >/dev/null; }
+HEARTBEAT_URL_FILE=/etc/runner-housekeeping/heartbeat-url
+# The URL holds the monitor's token, so it never reaches the log.
+heartbeat() {
+    [[ -r "$HEARTBEAT_URL_FILE" ]] || return 0
+    local status=up result=ok used url
+    case $1 in
+        0) ;;
+        1) result=skipped ;;
+        *) status=down result="failed, exit $1" ;;
+    esac
+    used=$(used_percent)
+    ((used < THRESHOLD)) || status=down
+    # Kuma shows the URL with ?status=up&msg=OK&ping=; repeated keys would read as down.
+    url=$(<"$HEARTBEAT_URL_FILE")
+    url=${url%%\?*}
+    curl -fs -m 10 --retry 2 -o /dev/null --get --data-urlencode "status=$status" \
+        --data-urlencode "msg=$result, ${used}% used" "$url" 2>/dev/null ||
+        echo "heartbeat push failed"
+}
+trap 'heartbeat $?' EXIT
+# Without these, $? in the EXIT trap is the last command's status, not the signal's.
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 130' INT
+
+used=$(used_percent)
+echo "== $(date -Is) start: ${used}% used"
+
+if [[ "${1:-}" != "--now" && "$(date +%u)" != 7 && "$used" -lt "$THRESHOLD" ]]; then
+    echo "not Sunday and under ${THRESHOLD}%: nothing to do"
+    exit 0
+fi
+
+# One maintenance run at a time: a second run would see the first one's stopped
+# runners as not running and clean on after the first restarts them.
+# runner-upgrade holds this lock and sets RUNNER_MAINTENANCE_LOCKED for its call.
+if [[ -z "${RUNNER_MAINTENANCE_LOCKED:-}" ]]; then
+    exec 9>/run/runner-maintenance.lock
+    if ! flock -n 9; then
+        echo "another maintenance run holds the lock: skipped"
+        exit 1
+    fi
+fi
+
+# Wait up to two hours for every runner to be idle.
+for _ in $(seq 1 24); do
+    busy || break
+    sleep 300
+done
+if busy; then
+    echo "a job is still running after two hours: skipped"
+    exit 1
+fi
+
+mapfile -t SERVICES < <(systemctl list-units --type=service --state=running --no-legend --plain 'actions.runner.*' | awk '{print $1}')
+on_exit() {
+    local rc=$?
+    if ((${#SERVICES[@]})); then systemctl start "${SERVICES[@]}"; fi
+    echo "runners started: ${#SERVICES[@]}"
+    heartbeat "$rc"
+}
+trap on_exit EXIT
+if ((${#SERVICES[@]})); then systemctl stop "${SERVICES[@]}"; fi
+# A job that started in the moment before the stop would have been cancelled
+# by it; the stop itself is what keeps new jobs off while files go.
+if busy; then
+    echo "a job started during the stop: skipped"
+    exit 1
+fi
+
+# Files first: a full disk leaves Docker no room for its own metadata.
+# pnpm keeps what the last checkout links to and drops older versions and its
+# metadata cache, so the store stays warm for the current lockfile; a cold
+# store costs a job four to five minutes. The store path and mode follow the
+# runner setup notes (pnpm_config_store_dir in the runner's .env, mode 700).
+for home in /home/runner-*; do
+    user=${home##*/}
+    install -d -o "$user" -g "$user" -m 700 "$home/.pnpm-store"
+    # From the user's home: Corepack reads .corepack.env in the working
+    # directory, and root's home is not readable to the runner user.
+    (cd "$home" && runuser -u "$user" -- env HOME="$home" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+        pnpm_config_store_dir="$home/.pnpm-store" pnpm store prune >/dev/null) ||
+        echo "pnpm store prune failed for $user"
+    rm -rf "$home"/actions-runner*/_work/_temp "$home"/actions-runner*/_work/_tool
+    find "$home"/actions-runner*/_diag -type f -mtime +14 -delete 2>/dev/null
+    # A runner updates itself into bin.<version> and externals.<version> and
+    # keeps the old pair; bin and externals link to the one it runs.
+    for runner in "$home"/actions-runner*; do
+        keep_bin=$(readlink -f "$runner/bin") keep_ext=$(readlink -f "$runner/externals")
+        [[ -d "$keep_bin" && -d "$keep_ext" ]] || continue
+        for dir in "$runner"/bin.* "$runner"/externals.*; do
+            real=$(readlink -f "$dir")
+            [[ "$real" == "$keep_bin" || "$real" == "$keep_ext" ]] || rm -rf "$dir"
+        done
+    done
+    # Playwright keeps a browser while any install it recorded under .links
+    # still exists, and an old npx run is such an install, so npx's cache goes
+    # first; then the builds no remaining install lists go, as Playwright's own
+    # install would remove them.
+    rm -rf "$home/.npm/_npx"
+    python3 - "$home/.cache/ms-playwright" <<'PY' || echo "playwright cleanup failed for $user"
+import json, pathlib, re, shutil, sys
+root = pathlib.Path(sys.argv[1])
+links = root / ".links"
+if not links.is_dir():
+    sys.exit()
+needed = set()
+for link in links.iterdir():
+    manifest = pathlib.Path(link.read_text().strip()) / "browsers.json"
+    if not manifest.is_file():
+        link.unlink()
+        continue
+    for browser in json.loads(manifest.read_text())["browsers"]:
+        name = browser["name"].replace("-", "_")
+        for revision in [browser["revision"], *browser.get("revisionOverrides", {}).values()]:
+            needed.add(f"{name}-{revision}")
+for entry in root.iterdir():
+    if entry.is_dir() and re.fullmatch(r"[a-z_]+-[0-9]+", entry.name) and entry.name not in needed:
+        shutil.rmtree(entry)
+PY
+done
+
+apt-get clean
+journalctl --vacuum-time=14d >/dev/null 2>&1
+
+docker container prune -f
+# A container that died on a full disk can leave its network endpoint behind,
+# and supabase start then fails on "endpoint already exists"; drop endpoints
+# whose container is gone, then the networks nothing uses.
+for net in $(docker network ls --filter driver=bridge --format '{{.Name}}'); do
+    for name in $(docker network inspect "$net" --format '{{range .Containers}}{{.Name}} {{end}}'); do
+        docker container inspect "$name" >/dev/null 2>&1 || docker network disconnect -f "$net" "$name"
+    done
+done
+docker network prune -f
+# Keep the two newest images of each repository, so both repos' current
+# Supabase versions survive; rm refuses any image a container still uses.
+docker image ls --format '{{.Repository}}\t{{.ID}}\t{{.CreatedAt}}' |
+    grep -v '^<none>' |
+    sort -t $'\t' -k1,1 -k3,3r |
+    awk -F '\t' '!dup[$1 FS $2]++ { if (++seen[$1] > 2) print $2 }' |
+    sort -u |
+    xargs -r docker image rm 2>/dev/null
+docker image prune -f
+docker builder prune -af
+
+used=$(used_percent)
+if (( used >= THRESHOLD )); then
+    echo "still at ${used}%: clearing the pnpm stores and job checkouts"
+    for home in /home/runner-*; do
+        find "$home/.pnpm-store" "$home/.cache/pnpm" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+        for work in "$home"/actions-runner*/_work; do
+            [[ -d "$work" ]] || continue
+            find "$work" -mindepth 1 -maxdepth 1 ! -name _PipelineMapping ! -name '_update*' -exec rm -rf {} +
+        done
+    done
+fi
+
+echo "== $(date -Is) done: $(used_percent)% used"

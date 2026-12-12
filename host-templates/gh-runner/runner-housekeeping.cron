@@ -1,0 +1,3 @@
+# Frees regenerable GitHub runner caches: cleans Sundays, or any night the disk is at 70% or more.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 3 * * * root /usr/local/sbin/runner-housekeeping

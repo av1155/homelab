@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Installs the pending apt updates on a GitHub runner container while
+# its runners are idle and stopped, then runs runner-housekeeping. Logs to
+# /var/log/runner-upgrade.log. Exit codes: 0 done, 1 skipped (a job stayed busy,
+# or another maintenance run held the lock), 2 apt failed.
+# No -e: housekeeping must run, and a failed apt must still end in exit 2.
+set -uo pipefail
+exec >>/var/log/runner-upgrade.log 2>&1
+# A signal to this script alone exits through the EXIT trap only after the
+# running command (apt, the nested housekeeping, or an idle-wait sleep) ends.
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 130' INT
+busy() { pgrep -f 'Runner.Worker' >/dev/null; }
+echo "== $(date -Is) start: $(apt list --upgradable 2>/dev/null | grep -c upgradable) upgradable"
+# The lock runner-housekeeping takes; its nested run below skips it.
+exec 9>/run/runner-maintenance.lock
+if ! flock -n 9; then
+    echo "another maintenance run holds the lock: skipped"
+    exit 1
+fi
+for _ in $(seq 1 24); do
+    busy || break
+    sleep 300
+done
+if busy; then
+    echo "a job is still running after two hours: skipped"
+    exit 1
+fi
+mapfile -t SERVICES < <(systemctl list-units --type=service --state=running --no-legend --plain 'actions.runner.*' | awk '{print $1}')
+restart_runners() {
+    if ((${#SERVICES[@]})); then systemctl start "${SERVICES[@]}"; fi
+    echo "runners started: ${#SERVICES[@]}"
+    echo "== $(date -Is) done"
+}
+trap restart_runners EXIT
+if ((${#SERVICES[@]})); then systemctl stop "${SERVICES[@]}"; fi
+if busy; then
+    echo "a job started during the stop: skipped"
+    exit 1
+fi
+echo "runners stopped: ${#SERVICES[@]}"
+# confold keeps the local daemon.json and other edited config files.
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q &&
+    apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs
+apt_rc=$?
+echo "apt exit: $apt_rc"
+echo "after: $(apt list --upgradable 2>/dev/null | grep -c upgradable) upgradable"
+docker version --format 'docker server {{.Server.Version}}'
+containerd --version
+echo "docker $(systemctl is-active docker), containerd $(systemctl is-active containerd)"
+docker ps --format '{{.Names}} {{.Status}}'
+RUNNER_MAINTENANCE_LOCKED=1 RUNNER_HOUSEKEEPING_LOG=- /usr/local/sbin/runner-housekeeping --now
+((apt_rc == 0)) || exit 2
