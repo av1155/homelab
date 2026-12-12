@@ -37,8 +37,6 @@ services:
             - DOZZLE_AUTH_PROVIDER=simple
             - DOZZLE_REMOTE_AGENT=${DOZZLE_REMOTE_AGENT}
         # "Paused" remote agents:
-        #   ct-database-ip:7007
-        #   ct-kestra-ip:7007
         #   ct-dokploy-ip:7007
         volumes:
             - /var/run/docker.sock:/var/run/docker.sock
@@ -54,19 +52,6 @@ services:
             - TZ=America/New_York
         security_opt:
             - no-new-privileges:true
-
-    # libretranslate:
-    #     container_name: libretranslate
-    #     image: libretranslate/libretranslate:latest
-    #     restart: unless-stopped
-    #     ports:
-    #         - "5000:5000"
-    #     environment:
-    #         - TZ=America/New_York
-    #         - LT_INSTANCE_NAME=ProxmoxLibre
-    #         - LT_LOAD_ONLY=bn,zh,zt,nl,en,fr,de,hi,id,it,ja,ko,ms,pl,pt,ru,es,tr
-    #     security_opt:
-    #         - no-new-privileges:true
 
     openspeedtest:
         container_name: openspeedtest
@@ -97,16 +82,5 @@ services:
             - AUTH_SECRET=${PEANUT_AUTH_SECRET}
         volumes:
             - /root/docker/utilities-stack/peanut/config:/config
-        security_opt:
-            - no-new-privileges:true
-
-    excalidraw:
-        container_name: excalidraw
-        image: excalidraw/excalidraw:latest
-        restart: unless-stopped
-        environment:
-            - TZ=America/New_York
-        ports:
-            - "5020:80"
         security_opt:
             - no-new-privileges:true
