@@ -23,3 +23,13 @@ Deployed on every LXC/VM in the fleet. Provides:
 Deployed on dedicated transcoding LXCs (`ct-tdarr-node-01`, `ct-tdarr-node-02`).
 Connects back to the Tdarr server in the `media` stack and uses Intel VA-API for
 GPU-accelerated transcoding.
+
+### `gh-runner/`: GitHub Actions runner maintenance
+
+Scripts for the self-hosted runner LXCs (`ct-gh-runner`, `-02`, `-03`), installed
+with `pct push` as described in
+[docs/proxmox/lxc/ct-gh-runner.md](../docs/proxmox/lxc/ct-gh-runner.md):
+
+- `runner-housekeeping` and `runner-housekeeping.cron`: nightly cache cleanup
+  while the runners are idle, with an optional Uptime Kuma heartbeat
+- `runner-upgrade`: one-off apt upgrade while the runners are idle and stopped
