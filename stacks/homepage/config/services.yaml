@@ -361,14 +361,6 @@
             container: metube
             showStats: true
 
-      - FileBrowser:
-            icon: filebrowser
-            href: "{{HOMEPAGE_VAR_FILEBROWSER_PI_URL}}"
-            description: Browse files on the Pi
-            server: pi-server
-            container: filebrowser
-            showStats: true
-
       - LibreTranslate:
             icon: si-libretranslate-#49A8F6
             href: "{{HOMEPAGE_VAR_LIBRETRANSLATE_REMOTE_URL}}"
