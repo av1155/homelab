@@ -210,12 +210,6 @@
             siteMonitor: https://10.0.10.NAS-IP:7005
             description: Webmail UI for MailPlus
 
-      - Active Backup Portal:
-            icon: synology-vmm
-            href: https://activebackup-portal.example.com
-            siteMonitor: https://10.0.10.NAS-IP:7004
-            description: Backup management dashboard
-
       - Synology Files:
             icon: files
             href: https://files.example.com
@@ -360,22 +354,6 @@
             server: ct-media
             container: metube
             showStats: true
-
-      - LibreTranslate:
-            icon: si-libretranslate-#49A8F6
-            href: "{{HOMEPAGE_VAR_LIBRETRANSLATE_REMOTE_URL}}"
-            description: Self-hosted translation backend
-            server: ct-utilities
-            container: libretranslate
-            showStats: true
-
-      #    - phpMyAdmin:
-      #        icon: phpmyadmin
-      #        href: https://phpmyadmin.example.com/
-      #        description: Web interface for MariaDB
-      #        server: ct-database
-      #        container: phpmyadmin
-      #        showStats: true
 
       - OpenSpeedTest:
             icon: openspeedtest

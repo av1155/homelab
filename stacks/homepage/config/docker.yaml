@@ -32,10 +32,6 @@ ct-security:
     host: 10.0.10.ct-security-ip
     port: 2375
 
-# ct-database:
-# host: 10.0.10.ct-database-ip
-# port: 2375
-
 ct-utilities:
     host: 10.0.10.ct-utilities-ip
     port: 2375

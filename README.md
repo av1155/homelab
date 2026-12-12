@@ -31,7 +31,7 @@ This project is my **personal lab** and represents the real-world DevOps/SRE ski
 
 - **Infrastructure & Clustering** – Proxmox HA, Docker, kubeadm Kubernetes HA design/operations, ZFS, Synology NAS, Longhorn
 - **Automation & IaC** – GitOps, Argo CD, GitHub Actions, Portainer GitOps (in progress: Packer + Terraform + Ansible + sops/age for full pipeline automation — see [ROADMAP.md](./ROADMAP.md))
-- **Observability & Ops** – Prometheus + Grafana, Beszel, Uptime Kuma, Dozzle, Kestra
+- **Observability & Ops** – Prometheus + Grafana, Beszel, Uptime Kuma, Dozzle
 - **Networking & Security** – Cloudflare Proxy + Zero Trust, NPM (LXC) with in-cluster NGINX Ingress + MetalLB, AdGuard Home (dual DNS), VLAN segmentation, WireGuard VPN, firewall rules
 - **Backup & DR** – ZFS replication, Synology NAS (Hyper Backup + cloud sync), Cloudflare R2 off-site storage
 
@@ -198,14 +198,11 @@ Here’s a quick overview (full configs in [`stacks/`](stacks/)):
 | **dns**              | AdGuard Home, adguardhome-sync                                                   | DNS filtering, redundancy                   |
 | **reverse-proxy**    | Nginx Proxy Manager                                                              | TLS, ingress, Cloudflare API integration    |
 | **wireguard**        | WG-Easy                                                                          | VPN server, secure remote access            |
-| **utilities**        | Beszel, Uptime Kuma, Dozzle, IT-Tools, OpenSpeedTest, Peanut, Excalidraw         | Monitoring, logs, internal tooling          |
+| **utilities**        | Beszel, Uptime Kuma, Dozzle, IT-Tools, OpenSpeedTest, Peanut                     | Monitoring, logs, internal tooling          |
 | **vaultwarden**      | Vaultwarden + backup                                                             | Secrets mgmt, encrypted scheduled backups   |
 | **media**            | Plex, Sonarr, Radarr, Overseerr, Prowlarr, Tdarr, Profilarr, Audiobookshelf      | Media automation, GPU/VA-API transcoding    |
 | **media-vpn**        | Gluetun, qBittorrent, Deunhealth                                                 | VPN-protected egress, health-gated startup  |
 | **media-monitoring** | Prometheus, Grafana, Node Exporter, cAdvisor, Plex Exporter                      | Media & host metrics, dashboards            |
-| **mariadb**          | MariaDB, phpMyAdmin                                                              | Relational DB + admin UI                    |
-| **kestra**           | Kestra, Postgres                                                                 | Workflow orchestration, job automation      |
-| **openwebui**        | Open WebUI, SearxNG                                                              | Local LLM interface + meta search           |
 | **homepage**         | getHomepage                                                                      | Single-pane dashboard                       |
 | **portainer**        | Portainer CE                                                                     | Container management, GitOps orchestration  |
 | **upsnap**           | UpSnap                                                                           | Wake-on-LAN management                      |
@@ -227,12 +224,9 @@ packer/              # (planned) Proxmox base image templates — Phase 1
 stacks/
   ├── dns/               # DNS stack
   ├── homepage/          # Dashboard
-  ├── kestra/            # Workflow orchestration
-  ├── mariadb/           # Database stack
   ├── media/             # Plex + automation
   ├── media-monitoring/  # Prometheus + Grafana
   ├── media-vpn/         # VPN-protected egress
-  ├── openwebui/         # Local LLM + search
   ├── portainer/         # Container management
   ├── reverse-proxy/     # Nginx Proxy Manager
   ├── upsnap/            # Wake-on-LAN
