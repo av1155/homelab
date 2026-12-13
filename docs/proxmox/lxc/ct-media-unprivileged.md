@@ -296,14 +296,19 @@ other apps into swap.
 3. **Restart the CT before the stack deploys the new volume.** If `/mnt/plex-transcode` is not a
    mount when Plex starts, Docker creates an empty folder on the CT's root disk and Plex
    transcodes there, outside the quota. The CT is HA-managed and `pct reboot` bypasses HA, so
-   take it out of HA for the restart:
+   take it out of HA for the restart, and wait until HA has let go of it before rebooting:
 
     ```bash
     ha-manager set ct:<vmid> --state ignored
-    pct reboot <vmid>
-    pct exec <vmid> -- findmnt -n -o SOURCE,FSTYPE /mnt/plex-transcode # nvme-zfs/plex-transcode zfs
-    ha-manager set ct:<vmid> --state started
+    until ! grep -q '"ct:<vmid>"' /etc/pve/ha/manager_status; do sleep 2; done # the CRM dropped it
+    sleep 20 # one more LRM round on the new status
+    pct reboot <vmid> &&
+        pct exec <vmid> -- findmnt -n -o SOURCE,FSTYPE /mnt/plex-transcode | grep -qx 'nvme-zfs/plex-transcode zfs' &&
+        ha-manager set ct:<vmid> --state started
     ```
+
+    If the reboot or the mount check fails, the CT stays out of HA: fix the cause, start it with
+    `pct start <vmid>`, then set it back to `started`.
 
 4. **In `stacks/media/docker-compose.yaml`**, Plex maps it and gets a memory cap so a runaway
    transcode cannot starve the other apps in the CT:
