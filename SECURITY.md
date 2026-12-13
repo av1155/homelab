@@ -8,16 +8,17 @@ This document outlines the security architecture protecting the homelab network 
 
 ## Edge Protection
 
-All HTTP/HTTPS traffic routes through **Cloudflare**:
+Web traffic for the proxied names routes through **Cloudflare**:
 
 - DDoS mitigation and WAF
-- Real IP hidden behind Cloudflare proxy
-- Port 443 restricted to [Cloudflare IP ranges](https://www.cloudflare.com/ips/) at the router level — direct IP access is blocked
+- Proxied names hide the home IP; the DNS-only names (mail, VPN and photos) and the reverse DNS record publish it
+- Port 443 is forwarded from any address. Nginx Proxy Manager accepts requests for the sites behind Cloudflare Access only from
+  [Cloudflare IP ranges](https://www.cloudflare.com/ips/) and the LAN, so a direct connection to the home IP cannot skip Access (403)
 
 **Cloudflare Zero Trust** protects sensitive services with SSO (Google/GitHub) and email-based 2FA:
 
 - Portainer, Synology DSM, AdGuard Home, WireGuard UI
-- Vaultwarden admin, phpMyAdmin, Uptime Kuma
+- Vaultwarden admin, Uptime Kuma
 - Homepage dashboard, Beszel, UpSnap, IT-Tools, Homelab Docs
 
 ---
@@ -29,7 +30,7 @@ Four VLANs with zone-based firewall policies:
 | VLAN      | Tag | Purpose                            | Isolation                                                   |
 | --------- | --- | ---------------------------------- | ----------------------------------------------------------- |
 | Default   | 1   | Personal devices                   | Full LAN access                                             |
-| Homelab   | 10  | Infrastructure (Proxmox, NAS, K8s) | Full LAN access                                             |
+| Homelab   | 10  | Infrastructure (Proxmox, NAS)      | Full LAN access                                             |
 | IoT       | 20  | Smart devices                      | Internet only, no LAN access, no inter-device communication |
 | Untrusted | 30  | Guest/work devices                 | Internet only, fully isolated                               |
 
