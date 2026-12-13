@@ -12,7 +12,7 @@
         - [GPU (Intel iGPU)](#gpu-intel-igpu)
         - [VPN (qBittorrent via Gluetun)](#vpn-qbittorrent-via-gluetun)
     - [Docker Container Environment (inside CT)](#docker-container-environment-inside-ct)
-    - [Plex Streaming & Downloads Transcode Directories (inside CT)](#plex-streaming-downloads-transcode-directories-inside-ct)
+    - [Plex Streaming & Downloads Transcode Directories (inside CT)](#plex-streaming--downloads-transcode-directories-inside-ct)
         - [Local SSD transcode directory for live streaming](#local-ssd-transcode-directory-for-live-streaming)
         - [NFS Mount for Plex Downloads Transcode](#nfs-mount-for-plex-downloads-transcode)
     - [Ownership / PUID-PGID policy](#ownership-puid-pgid-policy)
