@@ -39,11 +39,11 @@ This project is my **personal lab** and represents the real-world DevOps/SRE ski
 
 ## Stats at a Glance
 
-- **GitOps:** 14 stacks · 46 containers
-- **Portainer-managed fleet (all environments):** 29 stacks · 95 containers across 11 Docker environments
+- **GitOps:** 10 stacks · 37 containers
+- **Portainer-managed fleet (all environments):** 30 stacks · 101 containers across 12 Docker environments
 - **Resilience:** **RTO ≤ 3m** (Proxmox HA), **RPO ≈ 15m** (ZFS replication)
-- **Monitoring:** Prometheus + Grafana dashboards · 64 checks in Uptime Kuma · 10 hosts in Dozzle · 10 systems in Beszel
-- **Availability snapshot:** Core infra **100%** · Exposed Services **99.79%** · Personal Websites **99.93%**
+- **Monitoring:** Prometheus + Grafana dashboards · 79 checks in two Uptime Kuma instances · 9 hosts in Dozzle · 12 systems in Beszel
+- **Availability (30 days to 13 Dec 2026):** Core infra **99.98%** · Public sites **99.95%**
 
 ---
 
@@ -95,7 +95,7 @@ _Proxmox Dashboard:_
         - `dozzle-agent` – log aggregation
         - `docker-socket-proxy` – secure Docker API access
         - `watchtower` – automated updates & Slack reporting  
-          **Deployed on 11 Docker environments → 29 stacks / 95 containers total**
+          **Deployed on 12 Docker environments → 30 stacks / 101 containers total**
 
 - **External app deployments (Dokploy, outside this repo)**
     - Webhook-triggered deployments for custom apps (Flask, Next.js, static sites, etc.)
@@ -138,7 +138,7 @@ _Dozzle Logs View:_
 ### Uptime Kuma
 
 - External + internal uptime checks for services and infrastructure
-- 64 checks configured, complementing Beszel + Dozzle
+- 79 checks across two instances: one inside the cluster and a watcher on a Raspberry Pi outside it, each watching the other
 
 _Uptime Kuma Dashboard:_  
 ![Uptime Kuma](assets/Uptime-Kuma.jpeg)
