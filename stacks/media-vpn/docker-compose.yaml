@@ -27,7 +27,6 @@ services:
             - "6881:6881/udp" # Torrent UDP
             - "${FIREWALL_VPN_INPUT_PORTS}:${FIREWALL_VPN_INPUT_PORTS}" # AirVPN TCP
             - "${FIREWALL_VPN_INPUT_PORTS}:${FIREWALL_VPN_INPUT_PORTS}/udp" # AirVPN UDP
-            - "8191:8191" # Byparr
         network_mode: bridge
         labels:
             - com.centurylinklabs.watchtower.enable=false
@@ -66,21 +65,6 @@ services:
             timeout: 10s
             retries: 3
             start_period: 20s
-
-    byparr:
-        image: ghcr.io/thephaseless/byparr:latest
-        container_name: byparr
-        init: true
-        network_mode: service:gluetun
-        environment:
-            - TZ=America/New_York
-            - LOG_LEVEL=INFO
-        security_opt:
-            - no-new-privileges:true
-        depends_on:
-            gluetun:
-                condition: service_healthy
-        restart: unless-stopped
 
     deunhealth:
         image: qmcgaw/deunhealth:latest
