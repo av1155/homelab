@@ -12,7 +12,8 @@
         - [GPU (Intel iGPU)](#gpu-intel-igpu)
         - [VPN (qBittorrent via Gluetun)](#vpn-qbittorrent-via-gluetun)
     - [Docker Container Environment (inside CT)](#docker-container-environment-inside-ct)
-    - [Plex RAM & Downloads Transcode Directories (inside CT)](#plex-ram-downloads-transcode-directories-inside-ct)
+    - [Plex Streaming & Downloads Transcode Directories (inside CT)](#plex-streaming-downloads-transcode-directories-inside-ct)
+        - [Local SSD transcode directory for live streaming](#local-ssd-transcode-directory-for-live-streaming)
         - [NFS Mount for Plex Downloads Transcode](#nfs-mount-for-plex-downloads-transcode)
     - [Ownership / PUID-PGID policy](#ownership-puid-pgid-policy)
     - [Example Container Config (`/etc/pve/lxc/<vmid>.conf`)](#example-container-config-etcpvelxcvmidconf)
@@ -264,59 +265,48 @@ services:
 
 ---
 
-## Plex RAM & Downloads Transcode Directories (inside CT)
+## Plex Streaming & Downloads Transcode Directories (inside CT)
 
-### RAM transcode directory for live transcode sessions
+### Local SSD transcode directory for live streaming
 
-#### Option 1: Set a `tmpfs` in the Docker Compose file:
+Streaming transcodes go to a ZFS dataset on the node's local NVMe pool, bound into the CT.
+Plex's [transcoder settings](https://support.plex.tv/articles/transcoder/) say the temporary
+directory needs free space roughly equal to the source file plus 100 MB and should not sit on
+a network share. A RAM `tmpfs` counts against the CT's memory limit: the earlier 6 GiB one in
+this 8 GiB CT filled to 5.5 GiB in one evening (13 Dec 2026) and pushed the other apps into swap.
 
-```yaml
-services:
+1. **On every Proxmox node** (the bind is fail-closed, so the CT can only fail over to a node that has it):
+
+    ```bash
+    zfs create -o quota=200G -o atime=off nvme-zfs/plex-transcode
+    chown 100000:100000 /nvme-zfs/plex-transcode # root inside the unprivileged CT
+    ```
+
+    PVE manages only guest volumes on `nvme-zfs`, so this dataset is neither replicated nor
+    backed up. The 200G quota covers several worst-case transcodes (the largest library file is
+    about 35 GiB) and keeps a runaway from filling the pool that holds every guest disk.
+
+2. **In `/etc/pve/lxc/<vmid>.conf`:**
+
+    ```txt
+    lxc.mount.entry: /nvme-zfs/plex-transcode mnt/plex-transcode none bind,create=dir
+    ```
+
+3. **In `stacks/media/docker-compose.yaml`**, Plex maps it and gets a memory cap so a runaway
+   transcode cannot starve the other apps in the CT:
+
+    ```yaml
     plex:
-        image: ghcr.io/linuxserver/plex:latest
-        container_name: plex
-        network_mode: host
-        healthcheck:
-            test: wget --no-verbose --tries=1 --spider http://localhost:32400/web || exit 1
-        devices:
-            - /dev/dri:/dev/dri
-        environment:
-            - TZ=America/New_York
-            - VERSION=docker
-            - PUID=0
-            - PGID=0
-            # - PLEX_CLAIM=your_claim_token
-        tmpfs:
-            - /ram-transcode:size=6G
+        mem_limit: 8g
+        memswap_limit: 8g
         volumes:
-            - /root/docker/media-stack/plex:/config
-            - /mnt/nas-media:/media
+            - /mnt/plex-transcode:/transcode
             - /mnt/plex-nfs-transcode:/nfs-transcode
-        restart: unless-stopped
-```
+    ```
 
 ---
 
-#### Option 2: Create a RAM-backed directory:
-
-```bash
-# RAM for live streaming transcodes
-mkdir -p /dev/shm/plex_transcode
-chown 0:0 /dev/shm/plex_transcode
-chmod 1777 /dev/shm/plex_transcode
-```
-
-In the **docker-compose** file for Plex maps both:
-
-```yaml
-volumes:
-    - /dev/shm/plex_transcode:/ram-transcode
-    - /mnt/plex-nfs-transcode:/nfs-transcode
-```
-
----
-
-### NFS Mount for Plex Download Transcodes
+### NFS Mount for Plex Downloads Transcode
 
 1. **On the NAS (Synology):**  
    Create a shared folder (e.g. `plex-transcode`) under `/volume2/proxmox-ha-storage`.
@@ -343,24 +333,31 @@ volumes:
 ---
 
 3. **On Proxmox host / LXC config:**  
-   Bind the subdir into your CT:
+   Mount the same export on every node with an fstab automount, then bind the subdir into your CT:
 
     ```txt
-    lxc.mount.entry: /mnt/pve/nas-ha-nfs/plex-transcode mnt/plex-nfs-transcode none bind,create=dir
+    # /etc/fstab on every node
+    <NAS-IP>:/volume2/proxmox-ha-storage /mnt/nas-ha nfs vers=4.1,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=10min,retry=10 0 0
+
+    # /etc/pve/lxc/<vmid>.conf
+    lxc.mount.entry: /mnt/nas-ha/plex-transcode mnt/plex-nfs-transcode none bind,create=dir
     ```
 
-    Now inside the CT, the directory is available at `/mnt/plex-nfs-transcode`.
+    Bind from the automount (`/mnt/nas-ha`). PVE mounts storages such as `/mnt/pve/nas-ha-nfs`
+    asynchronously, so a bind on that path fails at once when the NAS is late; the automount makes
+    the CT start wait for the NAS instead. Inside the CT, the directory is available at
+    `/mnt/plex-nfs-transcode`.
 
 ---
 
 Then, set in Plex Web UI:
 
-- **Settings → Transcoder → Transcoder temporary directory** → `/ram-transcode`
+- **Settings → Transcoder → Transcoder temporary directory** → `/transcode`
 - **Settings → Transcoder → Downloads temporary directory** → `/nfs-transcode`
 
 This ensures:
 
-- **RAM (`/ram-transcode`)** is used for fast, temporary transcodes during streaming.
+- **Local SSD (`/transcode`)** holds streaming transcodes, outside the CT's memory and sized for whole sessions.
 - **NFS (`/nfs-transcode`)** is used for transcoded downloads until clients fetch them, keeping large files off RAM.
 
 ---
@@ -389,7 +386,7 @@ dev1: /dev/dri/renderD128
 dev2: /dev/net/tun
 features: nesting=1
 hostname: ct-media
-memory: 8192
+memory: 12288
 net0: ...
 onboot: 1
 ostype: ubuntu
@@ -397,8 +394,9 @@ rootfs: ...
 swap: 2048
 unprivileged: 1
 lxc.mount.entry: /mnt/nas-media mnt/nas-media none bind,create=dir
-lxc.mount.entry: /mnt/pve/nas-ha-nfs/plex-transcode mnt/plex-nfs-transcode none bind,create=dir
-lxc.mount.entry: /mnt/pve/nas-ha-nfs/tdarr-cache mnt/tdarr-cache none bind,create=dir
+lxc.mount.entry: /mnt/nas-ha/plex-transcode mnt/plex-nfs-transcode none bind,create=dir
+lxc.mount.entry: /mnt/nas-ha/tdarr-cache mnt/tdarr-cache none bind,create=dir
+lxc.mount.entry: /nvme-zfs/plex-transcode mnt/plex-transcode none bind,create=dir
 ```
 
 ---
