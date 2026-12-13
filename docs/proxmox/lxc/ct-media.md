@@ -128,8 +128,8 @@ This allows full access to `/media/Movies`, `/media/TV Shows`, etc.
 
 > **Superseded (13 Dec 2026):** streaming transcodes now go to a local SSD dataset bound into the CT,
 > and the NFS folder is Plex's Downloads temporary directory. See
-> [ct-media-unprivileged.md](ct-media-unprivileged.md#plex-streaming-downloads-transcode-directories-inside-ct).
-> The RAM setup below is kept for reference only.
+> [ct-media-unprivileged.md](ct-media-unprivileged.md#plex-streaming--downloads-transcode-directories-inside-ct).
+> This whole section, its NFS bind path included, is kept for reference only.
 
 To reduce SSD wear and speed up streaming performance, Plex is configured to use a **RAM-backed directory** for transcoding by default, with an **optional NFS fallback**.
 

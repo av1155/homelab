@@ -15,7 +15,7 @@
     - [Plex Streaming & Downloads Transcode Directories (inside CT)](#plex-streaming--downloads-transcode-directories-inside-ct)
         - [Local SSD transcode directory for live streaming](#local-ssd-transcode-directory-for-live-streaming)
         - [NFS Mount for Plex Downloads Transcode](#nfs-mount-for-plex-downloads-transcode)
-    - [Ownership / PUID-PGID policy](#ownership-puid-pgid-policy)
+    - [Ownership / PUID-PGID policy](#ownership--puid-pgid-policy)
     - [Example Container Config (`/etc/pve/lxc/<vmid>.conf`)](#example-container-config-etcpvelxcvmidconf)
 
 <!--toc:end-->
@@ -272,8 +272,9 @@ services:
 Streaming transcodes go to a ZFS dataset on the node's local NVMe pool, bound into the CT.
 Plex's [transcoder settings](https://support.plex.tv/articles/transcoder/) say the temporary
 directory needs free space roughly equal to the source file plus 100 MB and should not sit on
-a network share. A RAM `tmpfs` counts against the CT's memory limit: the earlier 6 GiB one in
-this 8 GiB CT filled to 5.5 GiB in one evening (13 Dec 2026) and pushed the other apps into swap.
+a network share. A RAM `tmpfs` counts against the CT's memory limit: the earlier 6 GiB one, in
+this CT when it had 8 GiB, filled to 5.5 GiB in one night (12 to 13 Dec 2026) and pushed the
+other apps into swap.
 
 1. **On every Proxmox node** (the bind is fail-closed, so the CT can only fail over to a node that has it):
 
@@ -292,7 +293,19 @@ this 8 GiB CT filled to 5.5 GiB in one evening (13 Dec 2026) and pushed the othe
     lxc.mount.entry: /nvme-zfs/plex-transcode mnt/plex-transcode none bind,create=dir
     ```
 
-3. **In `stacks/media/docker-compose.yaml`**, Plex maps it and gets a memory cap so a runaway
+3. **Restart the CT before the stack deploys the new volume.** If `/mnt/plex-transcode` is not a
+   mount when Plex starts, Docker creates an empty folder on the CT's root disk and Plex
+   transcodes there, outside the quota. The CT is HA-managed and `pct reboot` bypasses HA, so
+   take it out of HA for the restart:
+
+    ```bash
+    ha-manager set ct:<vmid> --state ignored
+    pct reboot <vmid>
+    pct exec <vmid> -- findmnt -n -o SOURCE,FSTYPE /mnt/plex-transcode # nvme-zfs/plex-transcode zfs
+    ha-manager set ct:<vmid> --state started
+    ```
+
+4. **In `stacks/media/docker-compose.yaml`**, Plex maps it and gets a memory cap so a runaway
    transcode cannot starve the other apps in the CT:
 
     ```yaml
@@ -358,7 +371,9 @@ Then, set in Plex Web UI:
 This ensures:
 
 - **Local SSD (`/transcode`)** holds streaming transcodes, outside the CT's memory and sized for whole sessions.
-- **NFS (`/nfs-transcode`)** is used for transcoded downloads until clients fetch them, keeping large files off RAM.
+- **NFS (`/nfs-transcode`)** holds transcoded downloads until clients fetch them. Plex's article
+  advises against a network share for this directory too. It stays on the NAS by choice: nobody
+  watches a download while it transcodes, and the files stay reachable from whichever node runs the CT.
 
 ---
 
