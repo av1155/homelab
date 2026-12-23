@@ -3,3 +3,4 @@
 **/.DS_Store
 # Kubernetes secrets (commit only *.yaml.example templates)
 kubernetes/**/*-secret.yaml
+__pycache__/

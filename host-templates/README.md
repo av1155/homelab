@@ -1,35 +1,29 @@
-# host-templates/
+# Host templates
 
-Reusable Docker Compose templates deployed directly on individual LXC containers
-and VMs — outside of Portainer GitOps.
+Compose files and scripts that I copy to a host by hand, outside of Portainer.
 
-Copy the relevant template to the host, fill in the required environment variables,
-and run with `docker compose up -d`.
+To use a Compose template, copy it to the host as `docker-compose.yaml`, fill in the variables and run
+`docker compose up -d`.
 
-## Templates
+## agents
 
-### `agents/` — Baseline monitoring and management stack
+The base containers for a Docker host:
 
-Deployed on every LXC/VM in the fleet. Provides:
+- `beszel-agent`: server metrics (CPU, memory, disk, network and temperatures)
+- `portainer-agent`: lets Portainer manage Docker on the host
+- `dozzle-agent`: container logs
+- `dockerproxy`: read-only access to the Docker API, for Homepage and others
+- `watchtower`: image updates, reported in Slack
 
-- `beszel-agent` — system metrics (CPU, memory, disk, network, GPU, temperatures)
-- `portainer-agent` — centralized Docker management via Portainer
-- `dozzle-agent` — log aggregation across all hosts
-- `dockerproxy` — read-only Docker socket proxy (secure API access for Homepage, etc.)
-- `watchtower` — automated image updates with Slack reporting
+## nodes
 
-### `nodes/` — Tdarr transcoding node
+A Tdarr node, which transcodes video for the Tdarr server in the `media` stack. It uses the Intel GPU
+through VA-API and runs on two containers, `ct-tdarr-node-01` and `ct-tdarr-node-02`.
 
-Deployed on dedicated transcoding LXCs (`ct-tdarr-node-01`, `ct-tdarr-node-02`).
-Connects back to the Tdarr server in the `media` stack and uses Intel VA-API for
-GPU-accelerated transcoding.
+## gh-runner
 
-### `gh-runner/`: GitHub Actions runner maintenance
+Maintenance scripts for self-hosted GitHub Actions runners:
 
-Scripts for the self-hosted runner LXCs (`ct-gh-runner`, `-02`, `-03`), installed
-with `pct push` as described in
-[docs/proxmox/lxc/ct-gh-runner.md](../docs/proxmox/lxc/ct-gh-runner.md):
-
-- `runner-housekeeping` and `runner-housekeeping.cron`: nightly cache cleanup
-  while the runners are idle, with an optional Uptime Kuma heartbeat
-- `runner-upgrade`: one-off apt upgrade while the runners are idle and stopped
+- `runner-housekeeping` and its cron file clean the caches at night while the runners are idle, and can
+  report to Uptime Kuma
+- `runner-upgrade` installs apt updates while the runners are idle and stopped

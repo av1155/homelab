@@ -1,0 +1,38 @@
+name: Privacy
+
+on:
+    pull_request:
+        branches: ["main"]
+        types: [opened, synchronize, reopened, edited]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: privacy-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    privacy:
+        name: Privacy check
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Test the checker
+              run: python3 -m unittest discover -s tools
+
+            # The runner prints env values in the public log, so the script reads the pull request
+            # text from the event file.
+            - name: Check what this pull request adds
+              env:
+                  FORBIDDEN_PATTERNS: ${{ secrets.FORBIDDEN_PATTERNS }}
+              run: >-
+                  python3 -I -S tools/check_privacy.py
+                  --head ${{ github.event.pull_request.head.sha }}
+                  --event "$GITHUB_EVENT_PATH"
