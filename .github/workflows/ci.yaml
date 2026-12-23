@@ -692,10 +692,12 @@ jobs:
               run: |
                   {
                     echo "### 🛡 Security (images)"
-                    if [[ "${{ job.status }}" == "success" ]]; then
-                      echo "- Trivy scan ✅ — no CRITICAL vulns found"
+                    if [[ "${{ job.status }}" == "success" && "${{ steps.collect.outputs.count }}" == "0" ]]; then
+                      echo "- No images to scan ✅"
+                    elif [[ "${{ job.status }}" == "success" ]]; then
+                      echo "- Trivy scan ✅ — scan finished"
                     else
-                      echo "- Trivy scan ❌ — CRITICAL vulns detected"
+                      echo "- Trivy scan ❌ — scan did not finish"
                       if [[ -f trivy.log ]]; then
                         echo
                         echo "<details><summary>Trivy output (last lines)</summary>"

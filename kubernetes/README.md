@@ -15,6 +15,7 @@ to deploy and validate the cluster.
 
 - Cluster: kubeadm, 3× control-plane + 3× workers (✅)
 - CNI: Flannel (✅)
+- VMs and first control plane: [k8s-master-template.md](k8s-master-template.md)
 - TLS termination at **Nginx Proxy Manager (NPM)** outside the cluster ([cert setup](#b-upload-the-cert-to-nginx-proxy-manager-npm))  
   → In-cluster **NGINX Ingress Controller** + **MetalLB** provide ingress and LoadBalancer IPs; TLS terminates at NPM.
 

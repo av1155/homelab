@@ -1,244 +1,159 @@
-# Homelab – Cloud-Inspired Infrastructure
+# Homelab
 
-[![CI — Validate Stacks, Security & Lint](https://github.com/av1155/homelab/actions/workflows/ci.yaml/badge.svg)](https://github.com/av1155/homelab/actions/workflows/ci.yaml)
+[![CI](https://github.com/av1155/homelab/actions/workflows/ci.yaml/badge.svg)](https://github.com/av1155/homelab/actions/workflows/ci.yaml)
 
-> **TL;DR:**
-> This homelab is a **production-like environment** designed for **high availability, automation, observability, and resilience**.
-> It demonstrates hands-on experience with **Proxmox clustering, Docker operations, Kubernetes platform engineering, GitOps, CI/CD, Cloudflare Zero Trust, backups, and monitoring**.
-> All services are defined as code in this repo.
+This is my homelab, a 3-node Proxmox virtualization cluster running about 100 Docker containers. The
+main services move to another node by themselves when one goes down, and in a full power cut test the
+whole lab shut down cleanly and came back without anyone touching it. Ten stacks deploy from this repo
+when I merge a pull request.
 
-This project is my **personal lab** and represents the real-world DevOps/SRE skills I bring:
+| What                                                | Result                   |
+| --------------------------------------------------- | ------------------------ |
+| Failover to another node after a node shuts down    | 74 seconds               |
+| Full recovery after a power outage, all monitors up | 7 minutes                |
+| Containers restored from backup and booted          | 10 of 10                 |
+| Replication to the other nodes                      | every 5 to 15 minutes    |
+| Uptime checks                                       | 77                       |
+| Deployed from this repo                             | 10 stacks, 37 containers |
 
-- Automating deployments with **GitOps & CI/CD**
-- Designing for **high availability and disaster recovery**
-- Operating **secure, cloud-centric infrastructure**
-- Building **observable, scalable, reproducible systems**
+![Network and infrastructure diagram](assets/Home-Infra.excalidraw.png)
 
----
+_The lab with the 6-node Kubernetes cluster running, late 2025._
 
-## Key Docs
+## High availability
 
-- [**Kubernetes HA Platform Setup**](./kubernetes/README.md)  
-  Step-by-step HA cluster config: kube-vip, MetalLB, Longhorn, backups, Prometheus/Grafana, Argo CD.
-- [**Homelab Inventory & Cloud Cost Comparison**](./homelab_inventory.md)  
-  Hardware, one-time spend, AWS-equivalent monthly cost, and 3-year savings.
-- [**DevOps Roadmap**](./ROADMAP.md)  
-  Phased plan: Packer → Terraform → Ansible → sops/age secrets → self-hosted CI runner → full GitOps with no Portainer dependency.
+Docker runs inside Proxmox containers (LXC), and Proxmox high availability (HA) manages the main ones:
 
----
+- DNS
+- Nginx Proxy Manager, the reverse proxy
+- Portainer, which manages Docker on every host
+- Vaultwarden, a self-hosted password manager
+- the media server
+- monitoring
+- Dokploy, a self-hosted platform for deploying web apps
+- UpSnap, for turning machines on over the network
 
-## Skills Snapshot
+Their disks replicate to the other two nodes with ZFS every 15 minutes, or every 5 for the password
+manager. When a node goes down, its containers start on another one automatically. I measured 74 seconds
+from shutting a node down to its containers running somewhere else, and failover has also worked in real
+node failures.
 
-- **Infrastructure & Clustering** – Proxmox HA, Docker, kubeadm Kubernetes HA design/operations, ZFS, Synology NAS, Longhorn
-- **Automation & IaC** – GitOps, Argo CD, GitHub Actions, Portainer GitOps (in progress: Packer + Terraform + Ansible + sops/age for full pipeline automation — see [ROADMAP.md](./ROADMAP.md))
-- **Observability & Ops** – Prometheus + Grafana, Beszel, Uptime Kuma, Dozzle
-- **Networking & Security** – Cloudflare Proxy + Zero Trust, NPM (LXC) with in-cluster NGINX Ingress + MetalLB, AdGuard Home (dual DNS), VLAN segmentation, WireGuard VPN, firewall rules
-- **Backup & DR** – ZFS replication, Synology NAS (Hyper Backup + cloud sync), Cloudflare R2 off-site storage
+## Power outages
 
----
+The UPS reports to the NAS over USB, and the nodes and the Pi follow it over the network with NUT
+(Network UPS Tools).
 
-## Stats at a Glance
+| Time on battery | What happens                                                   |
+| --------------- | -------------------------------------------------------------- |
+| 5 minutes       | The cluster turns off HA, then the three nodes shut down       |
+| 8 minutes       | The Raspberry Pi shuts down                                    |
+| 9 minutes       | The NAS shuts down and tells the UPS to switch its outlets off |
 
-- **GitOps:** 10 stacks · 37 containers
-- **Portainer-managed fleet (all environments):** 30 stacks · 101 containers across 12 Docker environments
-- **Resilience:** **RTO ≤ 3m** (Proxmox HA), **RPO ≈ 15m** (ZFS replication)
-- **Monitoring:** Prometheus + Grafana dashboards · 79 checks in two Uptime Kuma instances · 9 hosts in Dozzle · 12 systems in Beszel
-- **Availability (30 days to 13 Dec 2026):** Core infra **99.98%** · Public sites **99.95%**
+Switching the outlets off means every machine powers on by itself when the electricity is back. I
+tested it by unplugging the UPS from the wall. Everything shut down in order, and all the monitors were
+up about 7 minutes after the power returned.
 
----
+## Backups
 
-## Architecture Overview
+Proxmox backs up the containers to the NAS every morning, 7 daily and 1 monthly copy each. The backups
+are protected by snapshots that can't be deleted for 7 days, and off-site copies go to OneDrive.
 
-- **Segmented network design** with dedicated VLANs for default clients, homelab infrastructure, IoT, and untrusted devices
-- **Clear workload placement** across Proxmox nodes, Kubernetes control-plane/worker VMs, and supporting LXCs
-- **Hybrid edge + core flow** from UniFi/Cloudflare ingress through reverse proxying to internal services
+I restored all ten service containers from their backups into an isolated test container, and every one
+of them booted. Nine were restored in about a minute or less.
 
-_Network and infrastructure topology:_
-![Homelab Infrastructure Diagram](assets/Home-Infra.excalidraw.png)
+## CI
 
----
+A pull request has to pass these checks before it can merge:
 
-## Compute & Clustering
+- actionlint for the GitHub Actions workflows
+- yamllint and `docker compose config` for the stacks it changes
+- TruffleHog, which looks for leaked secrets
+- a privacy check for internal addresses, MAC addresses and emails
 
-- **Proxmox 3-node HA cluster** (HA failover; ZFS snapshots/replication) → 40 vCPUs, 96 GB RAM
-- **Workload separation**:
-    - **LXCs** → lightweight Dockerized services (Portainer managed)
-    - **VMs** → Kubernetes platform topology (**3 control planes + 3 workers**)
+Trivy scans the container images for critical vulnerabilities when a stack changes and once a day.
 
-_Proxmox Dashboard:_
-![Proxmox Cluster Overview](assets/Proxmox.jpeg)
+Merging to `main` deploys the stacks through Portainer webhooks (GitOps). Secrets are set in Portainer,
+and each stack that needs them has a `stack.env.example`.
 
----
+## Monitoring
 
-## Kubernetes Platform
+- Uptime Kuma for uptime: 77 checks and email alerts, plus a second one on the Pi that watches the
+  cluster from outside
+- Beszel for server metrics: CPU, memory, disk and temperature on 12 systems
+- Dozzle for container logs from 9 Docker hosts
+- Prometheus and Grafana for metrics and dashboards of the media server
 
-- **Architecture:** kubeadm, 3 control planes + 3 workers on Proxmox VMs
-- **Networking stack:** Flannel CNI, MetalLB for LoadBalancer IPs, NGINX Ingress
-- **Storage stack:** Longhorn HA volumes with Synology NFS backup targets
-- **Platform operations:** kube-vip control-plane VIP, etcd snapshots, ingress routing, Argo CD workflows
-- **Observability stack:** Prometheus + Grafana with persistent dashboards
-- **Edge model:** TLS terminates at Nginx Proxy Manager, fronted by Cloudflare proxy/DNS
+## Network
 
-[Full K8s config](./kubernetes/README.md)
+- Four VLANs to keep my own devices, the lab, IoT and untrusted devices apart
+- Two AdGuard Home DNS servers that also block ads, one in the cluster and one on the Pi, kept in sync
+- Cloudflare for public DNS and as a proxy, with Zero Trust logins (Cloudflare Access) in front of admin
+  pages
+- Nginx Proxy Manager as the reverse proxy, with automatic TLS certificates
+- WireGuard VPN for remote access
 
----
+## Kubernetes
 
-## Deployment & Automation
+I built and ran a 6-node kubeadm cluster on Proxmox VMs, with 3 control planes and 3 workers:
 
-- **GitOps with Portainer**
-    - Docker Compose stacks reconciled directly from GitHub
-    - GitHub Actions: linting, Compose validation, secret scanning (TruffleHog), image scanning (Trivy)
-    - Host-level secret injection (no secrets in Git)
-    - Portainer runs in a dedicated HA LXC, with **Portainer Agents + baseline agents** deployed across all nodes/devices:
-        - `portainer-agent` – centralized Docker management
-        - `beszel-agent` – metrics & alerting
-        - `dozzle-agent` – log aggregation
-        - `docker-socket-proxy` – secure Docker API access
-        - `watchtower` – automated updates & Slack reporting  
-          **Deployed on 12 Docker environments → 30 stacks / 101 containers total**
-
-- **External app deployments (Dokploy, outside this repo)**
-    - Webhook-triggered deployments for custom apps (Flask, Next.js, static sites, etc.)
-    - Docker Swarm cluster deployments with horizontal scaling
-    - Automated DB backups stored in **Cloudflare R2 (S3-compatible)** for durability & DR
-
----
-
-## Monitoring & Observability
-
-The homelab uses a **multi-layer monitoring stack** for real-time metrics, logs, uptime, and dashboards — combining **Prometheus + Grafana, Beszel, Dozzle, and Uptime Kuma**.  
-This provides **end-to-end visibility**, proactive SMTP alerts, and lightweight dashboards.
-
-### Prometheus + Grafana
-
-- Collects cluster-wide metrics (Kubernetes, containers, nodes)
-- Grafana dashboards for long-term visibility and troubleshooting
-- Persistent storage ensures historical metrics are retained across restarts
-
-_Grafana Dashboard:_  
-![Grafana Dashboard](assets/Grafana.jpeg)
-
-### Beszel
-
-- **Agents deployed** on all LXCs, the NAS (DS423+), and the Raspberry Pi
-- Tracks CPU, memory, disk, network, GPU, load averages, and temperatures
-- Alert thresholds: downtime (10m), CPU >80%, memory >80%, disk >80%, temp >85°C
-
-_Beszel Dashboard:_  
-![Beszel Dashboard](assets/Beszel.jpeg)
-
-### Dozzle
-
-- Centralized Docker log visibility via lightweight agents
-- Enables quick debugging and operational awareness
-
-_Dozzle Logs View:_  
-![Dozzle Logs](assets/Dozzle.jpeg)
-
-### Uptime Kuma
-
-- External + internal uptime checks for services and infrastructure
-- 79 checks across two instances: one inside the cluster and a watcher on a Raspberry Pi outside it, each watching the other
-
-_Uptime Kuma Dashboard:_  
-![Uptime Kuma](assets/Uptime-Kuma.jpeg)
-
----
-
-## CI/CD
-
-This repository uses a **CI/CD pipeline** to ensure every stack stays **valid, secure, and ready for Portainer GitOps deployment**.
-
-### What’s enforced
-
-- **Workflow & docs linting** – consistent workflows and clean documentation
-- **YAML & Compose checks** – validate syntax and Docker Compose configs per stack
-- **Secrets scanning** – block commits containing verified secrets
-- **Image scanning** – daily scheduled Trivy runs + PR changed-scope scans detect CRITICAL CVEs
-- **Security gates** – strict CI gate blocks merge if required checks fail
-
----
-
-## Networking & Security
-
-- **Ubiquiti UniFi Express 7 router** + 2.5GbE managed switch (VLAN segmentation)
-- **Cloudflare Integration**
-    - All external services proxied through Cloudflare (DDoS protection, TLS, Zero Trust)
-    - Automated certificate management via Cloudflare API
-
-- **Ingress & DNS** – Nginx Proxy Manager, dual AdGuard Home DNS servers
-- **Remote Access** – WireGuard VPN, strict firewall + per-service port rules
-
-[Full security documentation](./SECURITY.md)
-
----
-
-## Storage & Backups
-
-- **ZFS NVMe pools** on each node → snapshots + HA replication
-- **Synology DS423+ NAS** (2×12TB HDD SHR + dual NVMe SSD)
-    - NFS for large media / raw storage
-    - Multi-tier backup pipeline:
-        1. Proxmox snapshots → NAS
-        2. NAS → Cloud (Google Drive / OneDrive) + local SSD
-
-- **Cloudflare R2** → app/DB backup storage
-
-_Homelab Dashboard:_
-![Homepage Dashboard](assets/Homelab.jpeg)
-
----
-
-## Services & Stacks
-
-Here’s a quick overview (full configs in [`stacks/`](stacks/)):
-
-| Stack                | Services (examples)                                                              | Purpose / Keywords                          |
-| -------------------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
-| **dns**              | AdGuard Home, adguardhome-sync                                                   | DNS filtering, redundancy                   |
-| **reverse-proxy**    | Nginx Proxy Manager                                                              | TLS, ingress, Cloudflare API integration    |
-| **wireguard**        | WG-Easy                                                                          | VPN server, secure remote access            |
-| **utilities**        | Beszel, Uptime Kuma, Dozzle, IT-Tools, OpenSpeedTest, Peanut                     | Monitoring, logs, internal tooling          |
-| **vaultwarden**      | Vaultwarden + backup                                                             | Secrets mgmt, encrypted scheduled backups   |
-| **media**            | Plex, Sonarr, Radarr, Overseerr, Prowlarr, Tdarr, Profilarr, Audiobookshelf      | Media automation, GPU/VA-API transcoding    |
-| **media-vpn**        | Gluetun, qBittorrent, Deunhealth                                                 | VPN-protected egress, health-gated startup  |
-| **media-monitoring** | Prometheus, Grafana, Node Exporter, cAdvisor, Plex Exporter                      | Media & host metrics, dashboards            |
-| **homepage**         | getHomepage                                                                      | Single-pane dashboard                       |
-| **portainer**        | Portainer CE                                                                     | Container management, GitOps orchestration  |
-| **upsnap**           | UpSnap                                                                           | Wake-on-LAN management                      |
-
----
-
-## Repo Structure
-
-```text
-ansible/             # (planned) Ansible roles and playbooks — Phase 3
-docs/
-  ├── adr/           # Architecture Decision Records — Phase 8
-  ├── proxmox/       # Proxmox operational notes and runbooks
-  ├── runbooks/      # Stack rollback and operational runbooks — Phase 0
-  └── sre/           # SLOs, DR drills, incident reports — Phase 7
-host-templates/      # Compose templates deployed directly on LXCs/VMs (agents, Tdarr nodes)
-kubernetes/          # K8s manifests (kube-vip, MetalLB, Longhorn, Argo CD, monitoring)
-packer/              # (planned) Proxmox base image templates — Phase 1
-stacks/
-  ├── dns/               # DNS stack
-  ├── homepage/          # Dashboard
-  ├── media/             # Plex + automation
-  ├── media-monitoring/  # Prometheus + Grafana
-  ├── media-vpn/         # VPN-protected egress
-  ├── portainer/         # Container management
-  ├── reverse-proxy/     # Nginx Proxy Manager
-  ├── upsnap/            # Wake-on-LAN
-  ├── utilities/         # Monitoring & tools
-  ├── vaultwarden/       # Secrets vault + backup
-  └── wireguard/         # VPN
-terraform/           # (planned) Terraform modules for Proxmox provisioning — Phase 2
-```
-
-Most stack directories include:
-
-- `docker-compose.yaml` – services & configs
-- `stack.env.example` – reproducible environment variables
-
----
+- kube-vip for a highly available control plane address
+- MetalLB for load balancer IPs and NGINX Ingress for HTTP routing
+- Longhorn for replicated storage, backed up to the NAS
+- Argo CD for GitOps deployments
+- Prometheus and Grafana for monitoring
+
+The setup guide and manifests are in [`kubernetes/`](kubernetes/README.md).
+
+![Grafana dashboard for the Kubernetes cluster](assets/Grafana.jpeg)
+
+## Hardware
+
+| Device                              | Specs                                  | Used for                                 |
+| ----------------------------------- | -------------------------------------- | ---------------------------------------- |
+| Intel NUC 12 Pro                    | i5-1240P, 32 GB RAM, 1 TB NVMe         | Proxmox node                             |
+| Intel NUC 11                        | i5-1135G7, 32 GB RAM, 1 TB NVMe        | Proxmox node                             |
+| Beelink EQi13 Pro                   | i5-13500H, 32 GB RAM, 1 TB NVMe        | Proxmox node, runs Plex                  |
+| Synology DS423+                     | 2 x 12 TB hard drives, 2 x 400 GB NVMe | NAS for media and backups                |
+| Raspberry Pi 5                      | 8 GB RAM                               | Second DNS server and outside monitoring |
+| UniFi Express 7                     | 10 GbE and 2.5 GbE                     | Router and firewall                      |
+| UniFi Flex 2.5G switches and U7 Pro | 2.5 GbE, Wi-Fi 7                       | Wired network and Wi-Fi                  |
+| APC BE600M1                         | 330 W                                  | UPS battery backup                       |
+
+## Stacks
+
+| Stack              | What it runs                                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dns`              | AdGuard Home (DNS and ad blocking), adguardhome-sync (keeps both servers the same)                                                                         |
+| `homepage`         | Homepage (dashboard with links and status for every service)                                                                                               |
+| `media`            | Plex (media server), Sonarr and Radarr (library management), Tdarr (video transcoding), Seerr (requests), Audiobookshelf (audiobooks), Houndarr and others |
+| `media-monitoring` | Prometheus (metrics), Grafana (dashboards), cAdvisor and Node Exporter (container and host metrics)                                                        |
+| `media-vpn`        | Gluetun (VPN gateway for containers), qBittorrent (torrent client)                                                                                         |
+| `reverse-proxy`    | Nginx Proxy Manager (reverse proxy and TLS certificates)                                                                                                   |
+| `upsnap`           | UpSnap (turns machines on with Wake-on-LAN)                                                                                                                |
+| `utilities`        | Uptime Kuma (uptime checks), Beszel (server metrics), Dozzle (logs), PeaNUT (UPS status), IT-Tools (developer tools), OpenSpeedTest (network speed test)   |
+| `vaultwarden`      | Vaultwarden (password manager) and its encrypted backups                                                                                                   |
+| `wireguard`        | wg-easy (WireGuard VPN server with a web interface)                                                                                                        |
+
+I wrote [Houndarr](https://github.com/av1155/houndarr), one of the apps in the media stack. It finds
+missing movies and shows in small batches. My own web apps run here too, deployed with Dokploy.
+
+## Screenshots
+
+| Homepage                                   | Uptime Kuma                                         |
+| ------------------------------------------ | --------------------------------------------------- |
+| ![Homepage dashboard](assets/Homelab.jpeg) | ![Uptime Kuma status page](assets/Uptime-Kuma.jpeg) |
+
+| Proxmox                                 | Beszel                                | Dozzle                             |
+| --------------------------------------- | ------------------------------------- | ---------------------------------- |
+| ![Proxmox cluster](assets/Proxmox.jpeg) | ![Beszel metrics](assets/Beszel.jpeg) | ![Dozzle logs](assets/Dozzle.jpeg) |
+
+## Folders
+
+- `stacks/`: the Compose files, one folder per stack
+- `host-templates/`: Compose files and scripts I copy to hosts by hand
+- `kubernetes/`: the Kubernetes guide and manifests
+- `tools/`: the privacy check and its tests
+
+## License
+
+[MIT](LICENSE). You can find more of my work at [andreaventi.com](https://andreaventi.com).
