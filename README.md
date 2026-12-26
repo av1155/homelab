@@ -56,7 +56,8 @@ up about 7 minutes after the power returned.
 ## Backups
 
 Proxmox backs up the containers to the NAS every morning, 7 daily and 1 monthly copy each. The backups
-are protected by snapshots that can't be deleted for 7 days, and off-site copies go to OneDrive.
+are protected by snapshots that can't be deleted for 7 days. Backups of the password vault and the
+Raspberry Pi are also copied to OneDrive.
 
 I restored all ten service containers from their backups into an isolated test container, and every one
 of them booted. Nine were restored in about a minute or less.
